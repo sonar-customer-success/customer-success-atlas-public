@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<title>Customer Success Atlas</title>
+<script>
+  // GitHub Pages shows this page for any address it has no file for. The site lives under app/, which only the
+  // service worker can serve, so a first visit to an app/ address lands here. Send it to the sign-in page,
+  // which brings the visitor back to the same place.
+  (function () {
+    var p = location.pathname, i = p.indexOf('/app/');
+    var root = i >= 0 ? p.slice(0, i + 1) : p.slice(0, p.lastIndexOf('/') + 1);
+    var next = i >= 0 ? p.slice(i + 5) + location.search : '';
+    location.replace(root + (next ? '?next=' + encodeURIComponent(next) : '') + location.hash);
+  })();
+</script>
+</head>
+<body></body>
+</html>

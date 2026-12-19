@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Customer Success Atlas: sign in</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap">
+<style>
+  :root {
+    --bg: #031426; --panel: #071B31; --line: #213851; --text: #E9EBF0; --muted: #8899AA;
+    --blue: #126ED3; --blue-2: #4C9AFF; --bad: #FF8A80; --field: #031426;
+    --sans: Inter, system-ui, -apple-system, sans-serif; --mono: "Space Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #F4F6F8; --panel: #FFFFFF; --line: #D4D9E1; --text: #0A0A0A; --muted: #56627A;
+            --blue: #126ED3; --blue-2: #126ED3; --bad: #C62828; --field: #FFFFFF; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  body { display: grid; place-items: center; min-height: 100vh; padding: 24px 16px; }
+  .card { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line); padding: 32px 28px 28px; }
+  .logo { height: 28px; display: block; margin-bottom: 26px; }
+  .logo.light { display: none; }
+  @media (prefers-color-scheme: light) { .logo.dark { display: none; } .logo.light { display: block; } }
+  .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--blue-2); margin: 0 0 8px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 6px; }
+  p.lead { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 22px; }
+  label { display: block; font-size: 13px; font-weight: 500; margin: 0 0 6px; }
+  input { width: 100%; font: inherit; font-size: 15px; color: var(--text); background: var(--field); border: 1px solid var(--line); padding: 10px 12px; margin: 0 0 16px; outline: none; }
+  input:focus { border-color: var(--blue-2); }
+  button { width: 100%; font-family: var(--mono); font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: #FFFFFF; background: var(--blue); border: 0; padding: 12px; cursor: pointer; }
+  button[disabled] { opacity: .6; cursor: progress; }
+  .msg { min-height: 20px; font-size: 13px; margin: 12px 0 0; color: var(--muted); }
+  .msg.bad { color: var(--bad); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="card" id="card" hidden>
+  <img class="logo dark" src="assets/logos/sonar-dark.png" alt="Sonar">
+  <img class="logo light" src="assets/logos/sonar-light.png" alt="Sonar">
+  <p class="eyebrow">Customer Success Atlas</p>
+  <h1>Sign in</h1>
+  <p class="lead">Enter the user name and password you were given.</p>
+  <form id="form" autocomplete="on">
+    <label for="user">User name</label>
+    <input id="user" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+    <label for="pass">Password</label>
+    <input id="pass" name="password" type="password" autocomplete="current-password" required>
+    <button id="go" type="submit">Sign in</button>
+    <p class="msg" id="msg" role="status"></p>
+  </form>
+</main>
+<script>
+(function () {
+  'use strict';
+  // The site is encrypted. This page makes the key from the user name and password, checks it against the
+  // encrypted manifest, and stores it for the service worker (sw.js), which decrypts each file under app/.
+  // See scripts/public-gate/encrypt.js in the source repo.
+  var HOURS = 12;
+  var DB = 'atlas-gate', STORE = 'kv';
+  var $ = function (id) { return document.getElementById(id); };
+  var card = $('card'), form = $('form'), msg = $('msg'), go = $('go');
+  var params = new URLSearchParams(location.search);
+
+  function say(text, bad) { msg.textContent = text; msg.className = 'msg' + (bad ? ' bad' : ''); }
+  function show() { card.hidden = false; $('user').focus(); }
+
+  function idb(mode, fn) {
+    return new Promise(function (resolve, reject) {
+      var open = indexedDB.open(DB, 1);
+      open.onupgradeneeded = function () { open.result.createObjectStore(STORE); };
+      open.onerror = function () { reject(open.error); };
+      open.onsuccess = function () {
+        var tx = open.result.transaction(STORE, mode), req = fn(tx.objectStore(STORE));
+        tx.oncomplete = function () { open.result.close(); resolve(req && req.result); };
+        tx.onerror = function () { open.result.close(); reject(tx.error); };
+      };
+    });
+  }
+
+  // Where to go after sign-in: the page that sent us here, kept relative to app/.
+  function target() {
+    var next = params.get('next') || '';
+    if (!/^[A-Za-z0-9._\-\/]*(\?[^#]*)?$/.test(next) || next.indexOf('//') >= 0 || next.indexOf('..') >= 0) next = '';
+    // A share link to the sign-in page itself (?ref=<code>) passes its code on to the site, for insights.
+    var ref = params.get('ref') || '';
+    if (!next && /^[A-Za-z0-9-]{1,32}$/.test(ref)) next = '?ref=' + ref;
+    return 'app/' + next + location.hash;
+  }
+
+  async function decrypt(key, url, aad) {
+    var res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) throw new Error('missing');
+    var buf = new Uint8Array(await res.arrayBuffer());
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12), additionalData: new TextEncoder().encode(aad) }, key, buf.slice(12));
+  }
+
+  async function deriveKey(user, pass) {
+    var gate = await (await fetch('gate.json', { cache: 'no-cache' })).json();
+    var salt = Uint8Array.from(atob(gate.salt), function (c) { return c.charCodeAt(0); });
+    var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(user + '\n' + pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: salt, iterations: gate.iterations }, base,
+      { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  }
+
+  async function worker() {
+    await navigator.serviceWorker.register('sw.js', { scope: './' });
+    return navigator.serviceWorker.ready;
+  }
+
+  async function start() {
+    if (!('serviceWorker' in navigator) || !window.crypto || !crypto.subtle || !window.indexedDB) {
+      show();
+      form.querySelectorAll('input, button').forEach(function (el) { el.disabled = true; });
+      say('This browser cannot open the site. Use a recent Chrome, Edge or Safari, outside a private window in Firefox.', true);
+      return;
+    }
+    var reg = worker();
+    if (params.has('signout')) {
+      await idb('readwrite', function (s) { return s.delete('session'); }).catch(function () {});
+      (await reg).active.postMessage('sign-out');
+      history.replaceState(null, '', location.pathname);
+      show(); say('Signed out.');
+      return;
+    }
+    var session = await idb('readonly', function (s) { return s.get('session'); }).catch(function () { return null; });
+    if (session && session.key && Date.now() < session.exp) {
+      try { await decrypt(session.key, 'x/manifest', 'manifest'); await reg; location.replace(target()); return; }
+      catch (e) { /* a new password since then: sign in again */ }
+    }
+    show();
+  }
+
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    go.disabled = true; say('Checking...');
+    try {
+      var key = await deriveKey($('user').value.trim(), $('pass').value);
+      try { await decrypt(key, 'x/manifest', 'manifest'); }
+      catch (err) { go.disabled = false; say('The user name or password is not right.', true); $('pass').select(); return; }
+      await idb('readwrite', function (s) { return s.put({ key: key, exp: Date.now() + HOURS * 3600e3 }, 'session'); });
+      var reg = await worker();
+      reg.active.postMessage('signed-in');
+      say('Opening...');
+      location.replace(target());
+    } catch (err) {
+      go.disabled = false; say('Could not sign in. Check your connection and try again.', true);
+    }
+  });
+
+  start().catch(function () { show(); });
+})();
+</script>
+</body>
+</html>
